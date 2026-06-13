@@ -1,0 +1,137 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Customer {
+  customerId       String             @id
+  name             String
+  email            String
+  phone            String
+  city             String
+  gender           String
+  signupDate       DateTime
+  
+  // Calculated Shopper Metrics
+  totalOrders      Int                @default(0)
+  totalSpend       Float              @default(0.0)
+  lastPurchaseDate DateTime?
+  
+  // RFM Scores (1 to 5)
+  rScore           Int                @default(0)
+  fScore           Int                @default(0)
+  mScore           Int                @default(0)
+  
+  // Cohort Segment
+  segment          String             @default("New Customer")
+  preferredCategory String?
+  metadata         String?            // Optional backup metadata field
+
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  orders           Order[]
+  communications   CommunicationLog[]
+}
+
+model Order {
+  orderId      String   @id
+  customerId   String
+  customer     Customer @relation(fields: [customerId], references: [customerId], onDelete: Cascade)
+  product      String
+  category     String
+  amount       Float
+  purchaseDate DateTime
+  createdAt    DateTime @default(now())
+}
+
+model Segment {
+  id          String     @id @default(uuid())
+  name        String
+  description String?
+  query       String     // JSON query representation for filtering: e.g. { "spending": { "gt": 100 } }
+  createdAt   DateTime   @default(now())
+  campaigns   Campaign[]
+}
+
+model Campaign {
+  id              String             @id @default(uuid())
+  name            String
+  segmentId       String
+  segment         Segment            @relation(fields: [segmentId], references: [id])
+  channel         String             // whatsapp, sms, email, rcs
+  messageTemplate String
+  status          String             @default("draft") // draft, sending, completed
+  sentCount       Int                @default(0)
+  deliveredCount  Int                @default(0)
+  openedCount     Int                @default(0)
+  clickedCount    Int                @default(0)
+  conversionCount Int                @default(0)
+  revenue         Float              @default(0.0)
+  createdAt       DateTime           @default(now())
+  communications  CommunicationLog[]
+}
+
+model CommunicationLog {
+  id          String   @id @default(uuid())
+  campaignId  String
+  campaign    Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [customerId], onDelete: Cascade)
+  recipient   String
+  channel     String
+  message     String
+  status      String   @default("queued") // queued, sent, delivered, failed, opened, read, clicked, converted
+  errorDetail String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model SimulatorLog {
+  id        String   @id @default(uuid())
+  timestamp DateTime @default(now())
+  level     String   @default("info") // info, success, warn, error
+  message   String
+  meta      String?  // JSON string or additional text
+}
+
+model Journey {
+  id          String              @id @default(uuid())
+  name        String
+  trigger     String              // e.g. "manual", "new_customer"
+  steps       String              // JSON string array of steps: Message, Delay, Condition
+  status      String              @default("draft") // draft, active, paused
+  createdAt   DateTime            @default(now())
+  enrollments JourneyEnrollment[]
+}
+
+model JourneyEnrollment {
+  id                String   @id @default(uuid())
+  journeyId         String
+  journey           Journey  @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  customerId        String
+  currentStepIndex  Int      @default(0)
+  status            String   @default("active") // active, completed, failed
+  lastMessageStatus String?  // tracking status of the last message
+  nextRunAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+}
+
+model QueueJob {
+  id          String   @id @default(uuid())
+  queueName   String   // e.g. "campaign-send", "webhook-callbacks"
+  payload     String   // JSON string of task parameters
+  status      String   @default("pending") // pending, processing, completed, failed
+  attempts    Int      @default(0)
+  maxAttempts Int      @default(3)
+  errorDetail String?
+  runAt       DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

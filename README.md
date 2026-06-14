@@ -1,4 +1,4 @@
-# 🚀 Xeno Mini CRM
+#  Xeno Mini CRM
 
 <div align="center">
 
@@ -12,13 +12,13 @@
 
 **An AI-powered Customer Relationship Management platform with real-time campaign simulation, RFM-based audience segmentation, and multi-channel messaging automation.**
 
-[**🌐 Live Demo**](https://xeno-mini-crm-iota.vercel.app) · [**📹 Video Walkthrough**](#) · [**📖 Docs**](#architecture)
+[** Live Demo**](https://xeno-mini-crm-iota.vercel.app) · [**📹 Video Walkthrough**](#) · [**📖 Docs**](#architecture)
 
 </div>
 
 ---
 
-## 📸 Screenshots
+##  Screenshots
 
 | Dashboard | Campaigns | AI Segmentation |
 |---|---|---|
@@ -26,16 +26,16 @@
 
 ---
 
-## ✨ Features
+##  Features
 
-### 📊 Dashboard & Analytics
+###  Dashboard & Analytics
 - **Real-time KPI cards** — Total customers, active campaigns, revenue, conversion rate
 - **Revenue timeline chart** — Organic vs campaign-driven revenue, visualised with Recharts
 - **Channel performance table** — Sent / Delivered / CTR breakdown by WhatsApp, SMS, Email, RCS
 - **RFM Cohort Grid** — Champions, Loyal Customers, VIP, At Risk, Dormant — with one-click segment save
 - **AI Business Insights** — 3 Gemini-generated intelligence cards, cached and refreshed every 3 minutes
 
-### 🎯 Campaign Engine
+###  Campaign Engine
 - Create campaigns targeting any saved segment
 - **AI Channel Strategist** — recommends the best channel based on audience profile
 - **AI Copywriter** — generates 3 personalized message templates instantly
@@ -43,18 +43,18 @@
 - **Real-time delivery funnel** — Sent → Delivered → Opened → Clicked → Converted, updating live every 2 seconds
 - Parallel campaign dispatch — run any number of campaigns simultaneously
 
-### 👥 Customer Segmentation (AI-Native)
+###  Customer Segmentation (AI-Native)
 - **Natural language segmentation** — type *"Snacks buyers from Mumbai with 3+ orders"* and Gemini converts it to a structured query
 - **Manual filter builder** — category, location, gender, spend, order count, inactivity days
 - **Dynamic template suggestions** — auto-generated from actual categories and cities in the database
 - RFM cohort-based segment saves
 
-### 🗺️ Journey Automation
+###  Journey Automation
 - Multi-step customer journey designer
 - Three step types: **Message** (send on any channel), **Delay** (wait N seconds), **Condition** (did they buy? → yes/no branches)
 - Parallel enrollment — all matching customers run through the journey simultaneously
 
-### 📡 Simulation Engine
+###  Simulation Engine
 - Realistic channel delivery probabilities:
   - **WhatsApp**: 96% delivery, 88% open, 45% CTR, 22% conversion
   - **Email**: 98% delivery, 45% open, 18% CTR, 12% conversion
@@ -65,12 +65,12 @@
 - Staggered delivery — messages arrive over 60 seconds, mirroring real-world behaviour
 - Conversions create real `Order` records and update customer spend
 
-### 🤖 AI Copilot
+###  AI Copilot
 - Chat assistant powered by Gemini
 - Ask questions in plain English about your customer data
 - Context-aware answers using live database state
 
-### 📁 Data Ingestion
+###  Data Ingestion
 - Upload Customer + Order CSV files
 - Built-in CSV parser (handles quotes, commas, CRLF)
 - Header validation with clear error messages
@@ -79,7 +79,7 @@
 
 ---
 
-## 🏗️ Architecture
+##  Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -120,7 +120,7 @@
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-### 🔑 Key Design Decision — The Queue
+###  Key Design Decision — The Queue
 
 **Problem:** Vercel is serverless — there are no persistent background threads. Traditional job queues (BullMQ + Redis) require a always-on worker process.
 
@@ -134,7 +134,7 @@
 
 ---
 
-## 🗄️ Database Schema
+##  Database Schema
 
 | Table | Purpose |
 |---|---|
@@ -150,7 +150,7 @@
 
 ---
 
-## 📈 RFM Scoring
+##  RFM Scoring
 
 On CSV upload, every customer gets automatically scored using the **RFM framework**:
 
@@ -173,7 +173,7 @@ Scores are computed using **quintile percentiles** across the entire customer ba
 
 ---
 
-## 🛠️ Tech Stack
+##  Tech Stack
 
 | Layer | Technology | Why |
 |---|---|---|
@@ -190,7 +190,7 @@ Scores are computed using **quintile percentiles** across the entire customer ba
 
 ---
 
-## 🚀 Quick Start
+##  Quick Start
 
 ### Prerequisites
 - Node.js 18+
@@ -239,7 +239,7 @@ npm run seed
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) 🎉
+Open [http://localhost:3000](http://localhost:3000) 
 
 ---
 
@@ -362,7 +362,7 @@ Campaign templates support dynamic tokens:
 
 4. Campaign complete
    └─► All jobs processed → campaign.status = "completed"
-   └─► UI shows green "Completed" badge ✅
+   └─► UI shows green "Completed" badge 
 ```
 
 ---
@@ -420,7 +420,7 @@ O003,C002,Slim Fit Denim Jacket,Apparel,3499,2024-01-20
 
 ---
 
-## 🧪 Running Tests
+##  Running Tests
 
 ```bash
 npm run test
@@ -428,7 +428,7 @@ npm run test
 
 ---
 
-## 🤝 Contributing
+##  Contributing
 
 1. Fork the repository
 2. Create your feature branch: `git checkout -b feature/amazing-feature`

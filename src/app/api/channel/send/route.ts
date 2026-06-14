@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { runSimulation } from "@/lib/simulator";
+import { runSimulationBulk } from "@/lib/simulator";
 
 export async function POST(request: Request) {
   try {
@@ -19,30 +19,10 @@ export async function POST(request: Request) {
     const protocol = request.headers.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");
     const hostUrl = `${protocol}://${host}`;
 
-    const isServerless = process.env.VERCEL === "1";
-
-    // Launch simulations in parallel to prevent Vercel Serverless timeout
-    if (isServerless) {
-      await Promise.all(
-        communications.map((comm) => {
-          if (comm.id && comm.channel && comm.recipient) {
-            return runSimulation(hostUrl, comm.id, comm.channel, comm.recipient).catch((err) => {
-              console.error(`Simulation failed for log ${comm.id}:`, err);
-            });
-          }
-          return Promise.resolve();
-        })
-      );
-    } else {
-      for (const comm of communications) {
-        if (comm.id && comm.channel && comm.recipient) {
-          // Do not await - trigger background thread/event loop execution
-          runSimulation(hostUrl, comm.id, comm.channel, comm.recipient).catch((err) => {
-            console.error(`Simulation failed for log ${comm.id}:`, err);
-          });
-        }
-      }
-    }
+    // Execute bulk simulation of all status transitions, order creations, and logging
+    await runSimulationBulk(hostUrl, communications).catch((err) => {
+      console.error("Bulk simulation failed:", err);
+    });
 
     return NextResponse.json({
       success: true,

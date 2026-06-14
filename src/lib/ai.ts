@@ -44,6 +44,50 @@ export interface AIJourneyResult {
 // -------------------------------------------------------------
 // High-Fidelity Mock AI Fallback Engine
 // -------------------------------------------------------------
+async function getDbMetadata() {
+  try {
+    const categoriesDb = await db.customer.findMany({
+      select: { preferredCategory: true },
+      distinct: ["preferredCategory"],
+      where: {
+        AND: [
+          { preferredCategory: { not: null } },
+          { preferredCategory: { not: "" } }
+        ]
+      },
+    });
+
+    const citiesDb = await db.customer.findMany({
+      select: { city: true },
+      distinct: ["city"],
+      where: {
+        city: {
+          not: "",
+        },
+      },
+    });
+
+    const categories = categoriesDb
+      .map((c) => c.preferredCategory)
+      .filter((c): c is string => !!c);
+
+    const cities = citiesDb
+      .map((c) => c.city)
+      .filter((c): c is string => !!c);
+
+    return {
+      categories: categories.length > 0 ? categories : ["Coffee", "Apparel", "Beauty", "Activewear"],
+      cities: cities.length > 0 ? cities : ["Mumbai", "Delhi", "Bangalore", "Hyderabad", "Pune", "Kolkata", "Chennai"],
+    };
+  } catch (error) {
+    console.error("Failed to query DB metadata for AI:", error);
+    return {
+      categories: ["Coffee", "Apparel", "Beauty", "Activewear"],
+      cities: ["Mumbai", "Delhi", "Bangalore", "Hyderabad", "Pune", "Kolkata", "Chennai"],
+    };
+  }
+}
+
 async function runMockSegmentAI(prompt: string): Promise<AISegmentResult> {
   const p = prompt.toLowerCase();
   
@@ -53,21 +97,59 @@ async function runMockSegmentAI(prompt: string): Promise<AISegmentResult> {
   let location: string | undefined;
   let gender: string | undefined;
 
-  if (p.includes("coffee") || p.includes("cafe") || p.includes("caffeine") || p.includes("drink")) {
-    preferredCategory = "Coffee";
-  } else if (p.includes("fashion") || p.includes("apparel") || p.includes("cloth") || p.includes("dress")) {
-    preferredCategory = "Apparel";
-  } else if (p.includes("beauty") || p.includes("makeup") || p.includes("serum") || p.includes("skincare")) {
-    preferredCategory = "Beauty";
-  } else if (p.includes("sport") || p.includes("active") || p.includes("yoga") || p.includes("run")) {
-    preferredCategory = "Activewear";
+  const dbMeta = await getDbMetadata();
+  
+  // 1. Dynamic category keyword matching
+  for (const cat of dbMeta.categories) {
+    if (p.includes(cat.toLowerCase())) {
+      preferredCategory = cat;
+      break;
+    }
+  }
+  
+  // Fallbacks if not found by exact string
+  if (!preferredCategory) {
+    if (p.includes("coffee") || p.includes("cafe") || p.includes("caffeine")) {
+      preferredCategory = dbMeta.categories.find(c => c.toLowerCase() === "coffee") || "Coffee";
+    } else if (p.includes("fashion") || p.includes("apparel") || p.includes("cloth") || p.includes("dress")) {
+      preferredCategory = dbMeta.categories.find(c => c.toLowerCase() === "apparel") || "Apparel";
+    } else if (p.includes("beauty") || p.includes("makeup") || p.includes("serum") || p.includes("skincare")) {
+      preferredCategory = dbMeta.categories.find(c => c.toLowerCase() === "beauty") || "Beauty";
+    } else if (p.includes("sport") || p.includes("active") || p.includes("yoga") || p.includes("run")) {
+      preferredCategory = dbMeta.categories.find(c => c.toLowerCase() === "activewear") || "Activewear";
+    } else if (p.includes("snack") || p.includes("chips") || p.includes("crunch") || p.includes("munch")) {
+      preferredCategory = dbMeta.categories.find(c => c.toLowerCase() === "snacks") || "Snacks";
+    } else if (p.includes("fast food") || p.includes("burger") || p.includes("pizza") || p.includes("fry") || p.includes("frys") || p.includes("fries")) {
+      preferredCategory = dbMeta.categories.find(c => c.toLowerCase() === "fast food") || "Fast Food";
+    } else if (p.includes("beverage") || p.includes("juice") || p.includes("cola") || p.includes("soda") || p.includes("water") || p.includes("drink")) {
+      preferredCategory = dbMeta.categories.find(c => c.toLowerCase() === "beverages") || "Beverages";
+    } else if (p.includes("dairy") || p.includes("milk") || p.includes("cheese") || p.includes("curd") || p.includes("butter")) {
+      preferredCategory = dbMeta.categories.find(c => c.toLowerCase() === "dairy") || "Dairy";
+    } else if (p.includes("travel") || p.includes("ticket") || p.includes("flight") || p.includes("hotel")) {
+      preferredCategory = dbMeta.categories.find(c => c.toLowerCase() === "travel") || "Travel";
+    } else if (p.includes("accessories") || p.includes("bag") || p.includes("wallet") || p.includes("belt")) {
+      preferredCategory = dbMeta.categories.find(c => c.toLowerCase() === "accessories") || "Accessories";
+    }
   }
 
-  if (p.includes("mumbai")) location = "Mumbai";
-  else if (p.includes("delhi")) location = "Delhi";
-  else if (p.includes("bangalore")) location = "Bangalore";
-  else if (p.includes("chennai")) location = "Chennai";
-  else if (p.includes("hyderabad")) location = "Hyderabad";
+  // 2. Dynamic location keyword matching
+  for (const city of dbMeta.cities) {
+    if (p.includes(city.toLowerCase())) {
+      location = city;
+      break;
+    }
+  }
+
+  // Fallbacks if not found by exact string
+  if (!location) {
+    if (p.includes("mumbai")) location = dbMeta.cities.find(c => c.toLowerCase() === "mumbai") || "Mumbai";
+    else if (p.includes("delhi")) location = dbMeta.cities.find(c => c.toLowerCase() === "delhi") || "Delhi";
+    else if (p.includes("bangalore") || p.includes("bengaluru")) location = dbMeta.cities.find(c => c.toLowerCase() === "bangalore") || "Bangalore";
+    else if (p.includes("chennai")) location = dbMeta.cities.find(c => c.toLowerCase() === "chennai") || "Chennai";
+    else if (p.includes("hyderabad")) location = dbMeta.cities.find(c => c.toLowerCase() === "hyderabad") || "Hyderabad";
+    else if (p.includes("nagpur")) location = dbMeta.cities.find(c => c.toLowerCase() === "nagpur") || "Nagpur";
+    else if (p.includes("kolkata") || p.includes("calcutta")) location = dbMeta.cities.find(c => c.toLowerCase() === "kolkata") || "Kolkata";
+  }
 
   if (p.includes("female") || p.includes("women") || p.includes("girl")) gender = "F";
   else if (p.includes("male") || p.includes("men") || p.includes("boy")) gender = "M";
@@ -81,9 +163,16 @@ async function runMockSegmentAI(prompt: string): Promise<AISegmentResult> {
     minOrders = 0;
   }
 
+  // General prompt matching
+  const isGeneralPrompt = p.includes("all customer") || p.includes("bought anything") || p.includes("every customer") || p.includes("everyone") || p.includes("any order") || p.includes("placed an order") || p.includes("purchased anything") || p.includes("who bought");
+  
+  if (isGeneralPrompt) {
+    minOrders = 1;
+  }
+
+  // Fallback: If no constraints are specified, default to minOrders = 1 instead of Coffee Shoppers
   if (!preferredCategory && !location && !gender && minOrders === undefined && minTotalSpend === undefined) {
-    preferredCategory = "Coffee";
-    minOrders = 2;
+    minOrders = 1;
   }
 
   const name = `AI Segment: ${preferredCategory || ""} Shoppers ${location ? "in " + location : ""}`.trim().replace(/\s+/g, " ");
@@ -335,48 +424,8 @@ I am executing this campaign strategy:
 [SAVE_SEGMENT: name=Recent Shoppers (60d); desc=Customers who ordered in the last 60 days; minOrders=1; inactiveDays=60] [CREATE_JOURNEY: name=Recent Shoppers Repeat Purchase Journey; segmentName=Recent Shoppers (60d); steps=${JSON.stringify(steps)}]`;
     }
 
-    // 2. Learned / Insights matching
-    if (p.includes("learned") || p.includes("insights") || p.includes("last 50 campaigns") || p.includes("campaign learning")) {
-      return `Here is what we have learned from auditing our past campaign performance logs:\n\n${learningsSummary}\n\nKey Insights:\n1. **High-Engagement Channels**: WhatsApp shows the strongest direct open and CTRs, while Email is cost-effective for large announcements.\n2. **Fatigue Signals**: We notice WhatsApp click rates begin to decline for shoppers who receive more than 6 dispatches in 30 days.\n3. **Optimal Recommendations**: I recommend using Multi-Channel Journeys (e.g. Email first, followed by WhatsApp / SMS) to reduce fatigue and capture churned shoppers.`;
-    }
-
-    // 3. Normal Performance Drawer logic
-    if (p.includes("performance") || p.includes("stat") || p.includes("metric") || p.includes("campaign") || p.includes("how did")) {
-      let campList = consolidatedCampaigns.slice(0, 5).map(c => 
-        `- **${c.name}** (${c.channel.toUpperCase()}): Sent: ${c.sentCount}, Delivered: ${c.deliveredCount}, Opened: ${c.openedCount}, Clicked: ${c.clickedCount}, Conversions: ${c.conversionCount}, Revenue: ₹${c.revenue}`
-      ).join("\n");
-
-      if (!campList) campList = "_No campaigns launched yet. Start by sending one!_";
-
-      return `Based on our CRM database, here is the performance summary of your campaigns:\n\n${campList}\n\n**Total campaigns launched:** ${consolidatedCampaigns.length}\n**Total shoppers reached:** ${customerCount}\n\nWhatsApp and RCS are showing the highest click-through rates (CTR) at the moment! Let me know if you would like me to suggest a new campaign target.`;
-    }
-
-    if (p.includes("save the campaign") || p.includes("save the segment") || p.includes("save segment") || (p.includes("lapsed") && p.includes("vip"))) {
-      return `Understood! I've saved the "Lapsed VIPs" segment for you.
-
-You can now find it in your saved segments list.
-
-What would you like to do next? Perhaps we could launch a win-back campaign for these customers?
-
-[SAVE_SEGMENT: name=Lapsed VIPs; desc=Customers who made more than 3 purchases and last purchase was over 45 days ago; minOrders=3; inactiveDays=45]`;
-    }
-
-    if (p === "yes" || p.includes("yes, ") || p.includes("launch") || p.includes("send") || p.includes("campaigning") || p.includes("message to the segment")) {
-      return `Got it! I am launching the win-back campaign for our Lapsed VIPs segment. 
-
-I will create the campaign and dispatch the messages.
-
-[CREATE_CAMPAIGN: name=Lapsed VIPs Win-back; channel=whatsapp; segmentName=Lapsed VIPs; template=Hi {{name}}! We haven't seen you in 45 days. Get 15% off your next purchase with code COMEBACK15! Valid in {{location}}.] [SEND_CAMPAIGN: campaignName=Lapsed VIPs Win-back]`;
-    }
-
-    if (p.includes("coffee") && (p.includes("whatsapp") || p.includes("send") || p.includes("campaign") || p.includes("save"))) {
-      return `Absolutely! Let's build a segment for Coffee Lovers and execute a WhatsApp promo campaign.
-
-[SAVE_SEGMENT: name=Coffee Lovers; desc=Shoppers who prefer Coffee; prefCategory=Coffee] [CREATE_CAMPAIGN: name=Coffee Lovers Promo; channel=whatsapp; segmentName=Coffee Lovers; template=Hi {{name}}! Enjoy 15% off your favorite Coffee in {{location}} today. Code: BREW15!] [SEND_CAMPAIGN: campaignName=Coffee Lovers Promo]`;
-    }
-
-    // Handle Form Autofill intent detector inside Mock AI Chat!
-    if (p.includes("create") || p.includes("draft") || p.includes("setup")) {
+    // 2. Handle Form Autofill intent detector inside Mock AI Chat!
+    if (p.includes("create") || p.includes("draft") || p.includes("setup") || p.includes("new campaign")) {
       let channel = "whatsapp";
       if (p.includes("sms")) channel = "sms";
       else if (p.includes("email")) channel = "email";
@@ -392,6 +441,49 @@ I will create the campaign and dispatch the messages.
       const segmentId = firstSegment ? firstSegment.id : "";
 
       return `I've prepared a draft campaign details for you! (I've also sent an autofill command to the UI modal).\n\n* **Campaign Name:** ${campaignName}\n* **Channel:** ${channel.toUpperCase()}\n* **Template:** "${templateText}"\n\n[SET_FIELD: cName=${campaignName}; cChannel=${channel}; cSegment=${segmentId}; cTemplate=${templateText}]`;
+    }
+
+    // 3. Winback confirmation
+    if (p === "yes" || p.includes("yes, ") || p.includes("launch") || p.includes("send") || p.includes("campaigning") || p.includes("message to the segment")) {
+      return `Got it! I am launching the win-back campaign for our Lapsed VIPs segment. 
+
+I will create the campaign and dispatch the messages.
+
+[CREATE_CAMPAIGN: name=Lapsed VIPs Win-back; channel=whatsapp; segmentName=Lapsed VIPs; template=Hi {{name}}! We haven't seen you in 45 days. Get 15% off your next purchase with code COMEBACK15! Valid in {{location}}.] [SEND_CAMPAIGN: campaignName=Lapsed VIPs Win-back]`;
+    }
+
+    // 4. Coffee promo shorthand
+    if (p.includes("coffee") && (p.includes("whatsapp") || p.includes("send") || p.includes("campaign") || p.includes("save"))) {
+      return `Absolutely! Let's build a segment for Coffee Lovers and execute a WhatsApp promo campaign.
+
+[SAVE_SEGMENT: name=Coffee Lovers; desc=Shoppers who prefer Coffee; prefCategory=Coffee] [CREATE_CAMPAIGN: name=Coffee Lovers Promo; channel=whatsapp; segmentName=Coffee Lovers; template=Hi {{name}}! Enjoy 15% off your favorite Coffee in {{location}} today. Code: BREW15!] [SEND_CAMPAIGN: campaignName=Coffee Lovers Promo]`;
+    }
+
+    // 5. Lapsed / Segment save
+    if (p.includes("save the campaign") || p.includes("save the segment") || p.includes("save segment") || (p.includes("lapsed") && p.includes("vip"))) {
+      return `Understood! I've saved the "Lapsed VIPs" segment for you.
+
+You can now find it in your saved segments list.
+
+What would you like to do next? Perhaps we could launch a win-back campaign for these customers?
+
+[SAVE_SEGMENT: name=Lapsed VIPs; desc=Customers who made more than 3 purchases and last purchase was over 45 days ago; minOrders=3; inactiveDays=45]`;
+    }
+
+    // 6. Learned / Insights matching
+    if (p.includes("learned") || p.includes("insights") || p.includes("last 50 campaigns") || p.includes("campaign learning")) {
+      return `Here is what we have learned from auditing our past campaign performance logs:\n\n${learningsSummary}\n\nKey Insights:\n1. **High-Engagement Channels**: WhatsApp shows the strongest direct open and CTRs, while Email is cost-effective for large announcements.\n2. **Fatigue Signals**: We notice WhatsApp click rates begin to decline for shoppers who receive more than 6 dispatches in 30 days.\n3. **Optimal Recommendations**: I recommend using Multi-Channel Journeys (e.g. Email first, followed by WhatsApp / SMS) to reduce fatigue and capture churned shoppers.`;
+    }
+
+    // 7. Normal Performance Drawer logic
+    if (p.includes("performance") || p.includes("stat") || p.includes("metric") || p.includes("how did") || (p.includes("campaign") && (p.includes("perf") || p.includes("stat") || p.includes("result") || p.includes("show")))) {
+      let campList = consolidatedCampaigns.slice(0, 5).map(c => 
+        `- **${c.name}** (${c.channel.toUpperCase()}): Sent: ${c.sentCount}, Delivered: ${c.deliveredCount}, Opened: ${c.openedCount}, Clicked: ${c.clickedCount}, Conversions: ${c.conversionCount}, Revenue: ₹${c.revenue}`
+      ).join("\n");
+
+      if (!campList) campList = "_No campaigns launched yet. Start by sending one!_";
+
+      return `Based on our CRM database, here is the performance summary of your campaigns:\n\n${campList}\n\n**Total campaigns launched:** ${consolidatedCampaigns.length}\n**Total shoppers reached:** ${customerCount}\n\nWhatsApp and RCS are showing the highest click-through rates (CTR) at the moment! Let me know if you would like me to suggest a new campaign target.`;
     }
 
     if (p.includes("customer") || p.includes("shopper") || p.includes("data") || p.includes("user")) {
@@ -411,7 +503,13 @@ I will create the campaign and dispatch the messages.
     }
 
     if (p.includes("segment") || p.includes("suggest") || p.includes("target")) {
-      return `Here are 3 recommended segments for your store based on recent purchase patterns:\n\n1. **Lapsed VIPs** (Apparel & Coffee): Customers who placed >3 orders but haven't bought anything in 45 days. (Goal: Winback campaign).\n2. **High-CTR Coffee Lovers** in Bangalore: Target with a weekend cold brew voucher.\n3. **One-Time Shoppers (Beauty)**: Customers who bought a facial cleanser once. (Goal: Cross-sell moisturizer).\n\nWould you like me to generate the database filter logic for any of these? Just say "create a segment for..."`;
+      const dbMeta = await getDbMetadata();
+      const cat1 = dbMeta.categories[0] || "Snacks";
+      const cat2 = dbMeta.categories[1] || "Beverages";
+      const cat3 = dbMeta.categories[2] || "Fast Food";
+      const city1 = dbMeta.cities[0] || "Nagpur";
+      const city2 = dbMeta.cities[1] || "Kolkata";
+      return `Here are 3 recommended segments for your store based on recent purchase patterns:\n\n1. **Lapsed VIPs** (${cat1} & ${cat2}): Customers who placed >3 orders but haven't bought anything in 45 days. (Goal: Winback campaign).\n2. **High-CTR ${cat1} Lovers** in ${city1}: Target with a weekend promotion.\n3. **One-Time Shoppers (${cat3})**: Customers who bought a ${cat3} item once in ${city2}. (Goal: Cross-sell campaign).\n\nWould you like me to generate the database filter logic for any of these? Just say "create a segment for..."`;
     }
   } catch (err) {
     console.error("Mock Copilot database fetch failed:", err);
@@ -552,18 +650,24 @@ export async function generateSegmentFromPrompt(prompt: string): Promise<AISegme
     return runMockSegmentAI(prompt);
   }
 
+  const dbMeta = await getDbMetadata();
+  const allowedCategoriesStr = dbMeta.categories.map(c => `"${c}"`).join(", ");
+  const allowedCitiesStr = dbMeta.cities.map(c => `"${c}"`).join(", ");
+
   const systemInstruction = `You are a CRM database segment rules engine. Your job is to translate a marketer's request into:
 1. A structured JSON query object representing database filters for SQLite/Prisma filtering.
 2. A complex, valid MongoDB aggregation pipeline representation to achieve the exact same segment grouping (joining orders, filtering by status = 'completed', counting orders, summing spends, and filtering customer metadata fields).
 
 Supported fields in the "query" object:
-- preferredCategory: string ("Coffee", "Apparel", "Beauty", "Activewear")
+- preferredCategory: string (Must be one of the actual categories in the uploaded database: [${allowedCategoriesStr}])
 - minOrders: number
 - minTotalSpend: number
-- location: string ("Mumbai", "Delhi", "Bangalore", "Hyderabad", "Pune", "Kolkata", "Chennai")
+- location: string (Must be one of the actual cities in the uploaded database: [${allowedCitiesStr}])
 - gender: string ("M" or "F")
 - ageGte: number
 - ageLte: number
+
+CRITICAL: If the marketer asks for "all customers" or "anyone who has bought anything" without specifying a category or city, do NOT populate preferredCategory or location fields. Set minOrders: 1 (or leave query properties empty as appropriate) instead of forcing default values like "Coffee" or "Delhi".
 
 Return ONLY a JSON object with this exact structure:
 {
@@ -660,6 +764,9 @@ ${learnings.summaryText}
     console.error("Failed to gather CRM context for Gemini:", err);
   }
 
+  const dbMeta = await getDbMetadata();
+  const allowedCategoriesStr = dbMeta.categories.join(", ");
+
   const systemInstruction = `You are the AI-CRM Copilot named AURA. You assist retail marketers in defining segments, launching campaigns, building automated journeys, and analyzing performance.
 You have access to the actual live CRM database statistics and performance metrics:
 ---
@@ -687,7 +794,7 @@ For example, if the user asks you to "increase repeat purchases from customers w
 For simple autofill requests where they do not want to run it immediately, you can also output the old SET_FIELD tag:
 [SET_FIELD: cName=Campaign Name; cChannel=whatsapp|sms|email|rcs; cSegment=segment_id; cTemplate=Template text]
 
-Be professional, friendly, concise, and structured. Use Markdown. If asked to recommend segments, suggest creative segments based on product categories (Coffee, Apparel, Beauty, Activewear).
+Be professional, friendly, concise, and structured. Use Markdown. If asked to recommend segments, suggest creative segments based on the actual product categories in the database: (${allowedCategoriesStr}).
 
 CRITICAL: Do NOT use emojis (such as 🚀, ☕️, 🎁, ⚡, etc.) in your response under any circumstances. Keep your messages clean, professional, and emoji-free.`;
 
@@ -814,7 +921,7 @@ Response must be valid JSON matching the schema, with no markdown code block for
   }
 }
 
-function getMockInsights(statsSummary: any) {
+export function getMockInsights(statsSummary: any) {
   const vipCount = Math.round(statsSummary.customerCount * 0.15) || 10;
   const sleepyCount = Math.round(statsSummary.customerCount * 0.22) || 15;
   const coldCount = Math.round(statsSummary.customerCount * 0.35) || 20;
@@ -837,7 +944,9 @@ function getMockInsights(statsSummary: any) {
     },
     {
       type: "metrics",
-      title: `${statsSummary.customerCount} Active Profiles synced in SQLite.`,
+      title: `${statsSummary.customerCount} Active Profiles synced in ${
+        process.env.DATABASE_URL?.startsWith("postgres") ? "PostgreSQL" : "SQLite"
+      }.`,
       revenueImpact: Math.round(statsSummary.totalCampaignRevenue * 0.25) || 85000,
       description: `${coldCount} shoppers are currently dormant (0 orders). Upload fresh CSVs to refresh scores.`,
       detailText: `Total Campaign Revenue: **₹${(statsSummary.totalCampaignRevenue).toLocaleString("en-IN")}**`

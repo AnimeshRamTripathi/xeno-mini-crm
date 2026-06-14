@@ -128,7 +128,8 @@ export async function executeStep(enrollmentId: string, customSteps?: JourneySte
   if (!enrollment || enrollment.status !== "active") return;
 
   const customer = await db.customer.findUnique({
-    where: { customerId: enrollment.customerId }
+    where: { customerId: enrollment.customerId },
+    include: { orders: true }
   });
 
   if (!customer) {
@@ -185,13 +186,27 @@ export async function executeStep(enrollmentId: string, customSteps?: JourneySte
     personalizedMsg = personalizedMsg.replace(/\{\{name\}\}/g, customer.name);
     
     let location = customer.city || "our store";
-    if (!customer.city && customer.metadata) {
+    let prefCategory = customer.preferredCategory || "our collection";
+    if (customer.metadata) {
       try {
         const meta = JSON.parse(customer.metadata);
-        if (meta.location) location = meta.location;
+        if (!customer.city && meta.location) location = meta.location;
+        if (!customer.preferredCategory && meta.preferredCategory) prefCategory = meta.preferredCategory;
       } catch (_) {}
     }
+    
+    // Extract name of the last item ordered
+    let lastProduct = "our catalog favorites";
+    if ((customer as any).orders && (customer as any).orders.length > 0) {
+      const sortedOrders = [...(customer as any).orders].sort(
+        (a: any, b: any) => new Date(b.purchaseDate || b.createdAt).getTime() - new Date(a.purchaseDate || a.createdAt).getTime()
+      );
+      lastProduct = sortedOrders[0].product || "our catalog favorites";
+    }
+
     personalizedMsg = personalizedMsg.replace(/\{\{location\}\}/g, location);
+    personalizedMsg = personalizedMsg.replace(/\{\{preferredCategory\}\}/g, prefCategory);
+    personalizedMsg = personalizedMsg.replace(/\{\{last_item\}\}/g, lastProduct);
 
     // To track communication logs, we associate them with a Journey Campaign
     // Find or create a Campaign for this journey to receive log callbacks
@@ -273,20 +288,7 @@ export async function executeStep(enrollmentId: string, customSteps?: JourneySte
     const delaySeconds = step.durationSeconds || 5;
     await logSim(`Journey "${enrollment.journey.name}": Shopper ${customer.name} entered delay node (waiting ${delaySeconds}s)...`);
     
-    const isServerless = process.env.VERCEL === "1";
-    if (isServerless) {
-      await sleep(5);
-      await advanceStep(enrollmentId, customSteps, idx);
-    } else {
-      // Set timeout to execute next step in background
-      setTimeout(async () => {
-        try {
-          await advanceStep(enrollmentId, customSteps, idx);
-        } catch (err) {
-          console.error("Delayed step execution failed:", err);
-        }
-      }, delaySeconds * 1000);
-    }
+    await advanceStep(enrollmentId, customSteps, idx, delaySeconds * 1000);
 
   } else if (step.type === "condition") {
     // Condition check: e.g. Did they buy since enrolling in the journey?
@@ -325,17 +327,23 @@ export async function executeStep(enrollmentId: string, customSteps?: JourneySte
   }
 }
 
-async function advanceStep(enrollmentId: string, customSteps?: JourneyStep[], currentIdx = 0) {
+async function advanceStep(enrollmentId: string, customSteps?: JourneyStep[], currentIdx = 0, delayMs = 0) {
   const isServerless = process.env.VERCEL === "1";
   
   if (customSteps) {
     if (isServerless) {
       // Enqueue next branch step to avoid timing out serverless execution
       const { addJob } = await import("./queue");
-      await addJob("journey-step", { enrollmentId, customSteps, currentStepIdx: currentIdx + 1 }, 0, false);
+      await addJob("journey-step", { enrollmentId, customSteps, currentStepIdx: currentIdx + 1 }, delayMs, false);
     } else {
       // We are in a branching list, execute next branch step
-      await executeStep(enrollmentId, customSteps, currentIdx + 1);
+      if (delayMs > 0) {
+        setTimeout(async () => {
+          await executeStep(enrollmentId, customSteps, currentIdx + 1);
+        }, delayMs);
+      } else {
+        await executeStep(enrollmentId, customSteps, currentIdx + 1);
+      }
     }
   } else {
     // Update main index and execute next main timeline step
@@ -349,9 +357,15 @@ async function advanceStep(enrollmentId: string, customSteps?: JourneyStep[], cu
     if (isServerless) {
       // Enqueue next main step to avoid timing out serverless execution
       const { addJob } = await import("./queue");
-      await addJob("journey-step", { enrollmentId, currentStepIdx: updated.currentStepIndex }, 0, false);
+      await addJob("journey-step", { enrollmentId, currentStepIdx: updated.currentStepIndex }, delayMs, false);
     } else {
-      await executeStep(enrollmentId, undefined, updated.currentStepIndex);
+      if (delayMs > 0) {
+        setTimeout(async () => {
+          await executeStep(enrollmentId, undefined, updated.currentStepIndex);
+        }, delayMs);
+      } else {
+        await executeStep(enrollmentId, undefined, updated.currentStepIndex);
+      }
     }
   }
 }

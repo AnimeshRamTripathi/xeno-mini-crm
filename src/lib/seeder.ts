@@ -203,6 +203,30 @@ export async function seedDatabase(prisma: PrismaClient) {
     }
   });
 
+  // Seed default campaigns so they are always available and do not result in 404s on Vercel cold restarts
+  console.log("Generating default campaigns...");
+  await prisma.campaign.create({
+    data: {
+      id: "campaign-seed-coffee-vip",
+      name: "AI Campaign: 60% voucher (14 Jun)",
+      segmentId: segment1.id,
+      channel: "whatsapp",
+      messageTemplate: "[VIP Exclusive] Dear {{name}}, as a valued VIP customer, you get early access to our new {{last_item}} drop. Visit us in {{location}} today!",
+      status: "draft"
+    }
+  });
+
+  await prisma.campaign.create({
+    data: {
+      id: "campaign-seed-fashion-high",
+      name: "AI Campaign: 20% discount (14 Jun)",
+      segmentId: segment2.id,
+      channel: "whatsapp",
+      messageTemplate: "Hi {{name}}, get 20% off our new Apparel collection! Only at {{location}}!",
+      status: "draft"
+    }
+  });
+
   await prisma.simulatorLog.create({
     data: {
       level: "success",

@@ -155,6 +155,12 @@ export async function PUT(request: Request) {
     const customerIds = targetCustomers.map((customer) => customer.customerId);
     await bulkStartJourneyEnrollment(journeyId, customerIds);
 
+    const { processQueueJobsInline } = await import("@/lib/queue");
+    // Execute the first steps and callbacks of the journey inline
+    await processQueueJobsInline(targetCustomers.length * 2).catch((err) => {
+      console.error("Failed to process journey steps inline:", err);
+    });
+
     // Log to simulator console
     await db.simulatorLog.create({
       data: {

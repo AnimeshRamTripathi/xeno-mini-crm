@@ -1,3 +1,4 @@
+process.env.IS_TEST = "true";
 import { db } from "../lib/db";
 import { startJourneyEnrollment } from "../lib/journeyEngine";
 

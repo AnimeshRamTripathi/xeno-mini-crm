@@ -123,7 +123,291 @@ function personalizeMessage(template: string, customer: any) {
 // -------------------------------------------------------------
 const PROCESSORS: Record<string, (payload: any) => Promise<void>> = {};
 
-export async function processQueueJobsInline(maxJobs = 15) {
+const STATE_VALUES: Record<string, number> = {
+  queued: 0, sent: 1, delivered: 2, failed: 2, opened: 3, clicked: 4, converted: 5
+};
+
+async function processWebhookCallbacksBatch(jobs: any[]) {
+  if (jobs.length === 0) return;
+
+  const lockedJobs = await db.$transaction(async (tx) => {
+    const currentJobs = await tx.queueJob.findMany({
+      where: { id: { in: jobs.map((j) => j.id) }, status: "pending" }
+    });
+    if (currentJobs.length === 0) return [];
+
+    const ids = currentJobs.map((j) => j.id);
+    await tx.queueJob.updateMany({
+      where: { id: { in: ids } },
+      data: {
+        status: "processing",
+        attempts: { increment: 1 }
+      }
+    });
+    return currentJobs;
+  });
+
+  if (lockedJobs.length === 0) return;
+
+  const parsedJobs = lockedJobs
+    .map((j) => {
+      try {
+        return { job: j, payload: JSON.parse(j.payload) };
+      } catch (_) {
+        return null;
+      }
+    })
+    .filter(Boolean) as Array<{
+      job: any;
+      payload: { communicationId: string; campaignId: string; status: string; errorDetail?: string | null };
+    }>;
+
+  const commIds = parsedJobs.map((pj) => pj.payload.communicationId);
+  const commLogs = await db.communicationLog.findMany({
+    where: { id: { in: commIds } },
+    include: { customer: true }
+  });
+  const logsMap = new Map(commLogs.map((l) => [l.id, l]));
+
+  // Aggregators
+  const campaignUpdates = new Map<string, {
+    sentCount: number;
+    deliveredCount: number;
+    openedCount: number;
+    clickedCount: number;
+    conversionCount: number;
+    revenue: number;
+  }>();
+
+  const logsToUpdateByStatus = new Map<string, string[]>();
+  const logsToUpdateFailed = new Map<string, string[]>();
+  const ordersToCreate: any[] = [];
+  const customersToUpdate = new Map<string, { ordersIncrement: number; spendIncrement: number }>();
+  const simulatorLogsToCreate: any[] = [];
+
+  for (const pj of parsedJobs) {
+    const { communicationId, status, errorDetail, campaignId } = pj.payload;
+    const log = logsMap.get(communicationId);
+    if (!log) continue;
+
+    const currentVal = STATE_VALUES[log.status] ?? 0;
+    const newVal = STATE_VALUES[status] ?? 0;
+
+    if (newVal <= currentVal && log.status !== "queued") {
+      continue;
+    }
+
+    if (campaignId && !campaignUpdates.has(campaignId)) {
+      campaignUpdates.set(campaignId, {
+        sentCount: 0,
+        deliveredCount: 0,
+        openedCount: 0,
+        clickedCount: 0,
+        conversionCount: 0,
+        revenue: 0
+      });
+    }
+    const cUpdate = campaignId ? campaignUpdates.get(campaignId)! : null;
+
+    if (status === "sent" && log.status === "queued") {
+      if (cUpdate) cUpdate.sentCount += 1;
+      simulatorLogsToCreate.push({
+        id: randomUUID(),
+        level: "info",
+        message: `Channel Service: Ingested job for ${log.recipient} via ${log.channel.toUpperCase()}`,
+        meta: JSON.stringify({ communicationId })
+      });
+      simulatorLogsToCreate.push({
+        id: randomUUID(),
+        level: "info",
+        message: `Channel Service: Dispatched/Sent message to ${log.recipient}`,
+        meta: JSON.stringify({ communicationId })
+      });
+    } else if (status === "failed") {
+      simulatorLogsToCreate.push({
+        id: randomUUID(),
+        level: "warn",
+        message: `Channel Service: Failed to deliver to ${log.recipient} (Provider rejection)`,
+        meta: JSON.stringify({ communicationId })
+      });
+    } else if (status === "delivered" && currentVal < 2) {
+      if (cUpdate) {
+        cUpdate.deliveredCount += 1;
+        if (log.status === "queued") cUpdate.sentCount += 1;
+      }
+      simulatorLogsToCreate.push({
+        id: randomUUID(),
+        level: "info",
+        message: `Channel Service: Delivered message to ${log.recipient}`,
+        meta: JSON.stringify({ communicationId })
+      });
+    } else if (status === "opened" && currentVal < 3) {
+      if (cUpdate) {
+        cUpdate.openedCount += 1;
+        if (currentVal < 2) cUpdate.deliveredCount += 1;
+        if (log.status === "queued") cUpdate.sentCount += 1;
+      }
+      simulatorLogsToCreate.push({
+        id: randomUUID(),
+        level: "success",
+        message: `Channel Service: User ${log.recipient} opened/read message`,
+        meta: JSON.stringify({ communicationId })
+      });
+    } else if (status === "clicked" && currentVal < 4) {
+      if (cUpdate) {
+        cUpdate.clickedCount += 1;
+        if (currentVal < 3) cUpdate.openedCount += 1;
+        if (currentVal < 2) cUpdate.deliveredCount += 1;
+        if (log.status === "queued") cUpdate.sentCount += 1;
+      }
+      simulatorLogsToCreate.push({
+        id: randomUUID(),
+        level: "success",
+        message: `Channel Service: User ${log.recipient} clicked link in message`,
+        meta: JSON.stringify({ communicationId })
+      });
+    } else if (status === "converted" && currentVal < 5) {
+      if (cUpdate) {
+        cUpdate.conversionCount += 1;
+        if (currentVal < 4) cUpdate.clickedCount += 1;
+        if (currentVal < 3) cUpdate.openedCount += 1;
+        if (currentVal < 2) cUpdate.deliveredCount += 1;
+        if (log.status === "queued") cUpdate.sentCount += 1;
+      }
+
+      const category = log.customer.preferredCategory || "Coffee";
+      const menu = PRODUCT_CATALOG[category] || PRODUCT_CATALOG.Coffee;
+      const purchaseProduct = menu[Math.floor(Math.random() * menu.length)];
+      const orderId = `ORD_SIM_${Math.floor(100000 + Math.random() * 900000)}_${randomUUID().slice(0, 8)}`;
+
+      ordersToCreate.push({
+        orderId,
+        customerId: log.customerId,
+        product: purchaseProduct.name,
+        category: category,
+        amount: purchaseProduct.price,
+        purchaseDate: new Date()
+      });
+
+      if (cUpdate) cUpdate.revenue += purchaseProduct.price;
+
+      if (!customersToUpdate.has(log.customerId)) {
+        customersToUpdate.set(log.customerId, { ordersIncrement: 0, spendIncrement: 0 });
+      }
+      const custUpdate = customersToUpdate.get(log.customerId)!;
+      custUpdate.ordersIncrement += 1;
+      custUpdate.spendIncrement += purchaseProduct.price;
+
+      simulatorLogsToCreate.push({
+        id: randomUUID(),
+        level: "success",
+        message: `Channel Service: Conversion! User ${log.recipient} completed a purchase after campaign message. Registered Order ${orderId} for ₹${purchaseProduct.price}.`,
+        meta: JSON.stringify({ communicationId })
+      });
+
+      simulatorLogsToCreate.push({
+        id: randomUUID(),
+        level: "success",
+        message: `Queue Callback Processor: Converted ${log.customer.name}. Registered Order ${orderId} for ₹${purchaseProduct.price}.`
+      });
+    }
+
+    if (status === "failed") {
+      const errKey = errorDetail || "Unknown failure";
+      if (!logsToUpdateFailed.has(errKey)) {
+        logsToUpdateFailed.set(errKey, []);
+      }
+      logsToUpdateFailed.get(errKey)!.push(communicationId);
+    } else {
+      if (!logsToUpdateByStatus.has(status)) {
+        logsToUpdateByStatus.set(status, []);
+      }
+      logsToUpdateByStatus.get(status)!.push(communicationId);
+    }
+  }
+
+  await db.$transaction(async (tx) => {
+    for (const [status, ids] of logsToUpdateByStatus.entries()) {
+      await tx.communicationLog.updateMany({
+        where: { id: { in: ids } },
+        data: { status, errorDetail: null }
+      });
+    }
+
+    for (const [errDetail, ids] of logsToUpdateFailed.entries()) {
+      await tx.communicationLog.updateMany({
+        where: { id: { in: ids } },
+        data: { status: "failed", errorDetail: errDetail }
+      });
+    }
+
+    for (const [campaignId, updates] of campaignUpdates.entries()) {
+      await tx.campaign.update({
+        where: { id: campaignId },
+        data: {
+          sentCount: { increment: updates.sentCount },
+          deliveredCount: { increment: updates.deliveredCount },
+          openedCount: { increment: updates.openedCount },
+          clickedCount: { increment: updates.clickedCount },
+          conversionCount: { increment: updates.conversionCount },
+          revenue: { increment: updates.revenue }
+        }
+      });
+    }
+
+    if (ordersToCreate.length > 0) {
+      await tx.order.createMany({
+        data: ordersToCreate
+      });
+    }
+
+    if (customersToUpdate.size > 0) {
+      for (const [customerId, updates] of customersToUpdate.entries()) {
+        await tx.customer.update({
+          where: { customerId },
+          data: {
+            totalOrders: { increment: updates.ordersIncrement },
+            totalSpend: { increment: updates.spendIncrement },
+            lastPurchaseDate: new Date()
+          }
+        });
+      }
+    }
+
+    if (simulatorLogsToCreate.length > 0) {
+      await tx.simulatorLog.createMany({
+        data: simulatorLogsToCreate
+      });
+    }
+
+    await tx.queueJob.updateMany({
+      where: { id: { in: lockedJobs.map((j) => j.id) } },
+      data: { status: "completed" }
+    });
+  });
+
+  const campaignIds = Array.from(new Set(parsedJobs.map((pj) => pj.payload.campaignId)));
+  for (const cid of campaignIds) {
+    if (!cid) continue;
+    const remainingJobs = await db.queueJob.count({
+      where: {
+        queueName: "webhook-callbacks",
+        status: "pending",
+        payload: { contains: cid }
+      }
+    });
+
+    if (remainingJobs === 0) {
+      await db.campaign.update({
+        where: { id: cid },
+        data: { status: "completed" }
+      });
+      console.log(`[Queue] Campaign ${cid} fully completed simulation.`);
+    }
+  }
+}
+
+export async function processQueueJobsInline(maxJobs = 1000) {
   console.log(`[Queue] Running processQueueJobsInline (limit: ${maxJobs})...`);
   
   let jobsProcessed = 0;
@@ -132,7 +416,6 @@ export async function processQueueJobsInline(maxJobs = 15) {
   while (processedAny && jobsProcessed < maxJobs) {
     processedAny = false;
     
-    // Find any pending jobs whose runAt <= now
     const pendingJobs = await db.queueJob.findMany({
       where: {
         status: "pending",
@@ -141,8 +424,21 @@ export async function processQueueJobsInline(maxJobs = 15) {
       orderBy: { runAt: "asc" },
       take: maxJobs - jobsProcessed
     });
+
+    const callbackJobs = pendingJobs.filter((j) => j.queueName === "webhook-callbacks");
+    const otherJobs = pendingJobs.filter((j) => j.queueName !== "webhook-callbacks");
+
+    if (callbackJobs.length > 0) {
+      try {
+        await processWebhookCallbacksBatch(callbackJobs);
+        jobsProcessed += callbackJobs.length;
+        processedAny = true;
+      } catch (err) {
+        console.error("[Queue] Failed to process webhook callbacks batch:", err);
+      }
+    }
     
-    for (const job of pendingJobs) {
+    for (const job of otherJobs) {
       if (jobsProcessed >= maxJobs) break;
       
       const processor = PROCESSORS[job.queueName];
@@ -151,7 +447,6 @@ export async function processQueueJobsInline(maxJobs = 15) {
         continue;
       }
       
-      // Attempt to lock and process this job
       const lockedJob = await db.$transaction(async (tx) => {
         const current = await tx.queueJob.findUnique({
           where: { id: job.id }
@@ -244,18 +539,24 @@ export function startWorker(
 
     try {
       while (activeJobs < concurrencyLimit) {
-        // Lock job atomically inside transaction
-        const job = await db.$transaction(async (tx) => {
-          const nextJob = await tx.queueJob.findFirst({
-            where: {
-              queueName,
-              status: "pending",
-              runAt: { lte: new Date() }
-            },
-            orderBy: { runAt: "asc" }
-          });
+        // 1. Fast, non-transactional read check first
+        const nextJob = await db.queueJob.findFirst({
+          where: {
+            queueName,
+            status: "pending",
+            runAt: { lte: new Date() }
+          },
+          orderBy: { runAt: "asc" }
+        });
 
-          if (!nextJob) return null;
+        if (!nextJob) break;
+
+        // 2. Only start transaction to lock the job if a job is found
+        const job = await db.$transaction(async (tx) => {
+          const current = await tx.queueJob.findUnique({
+            where: { id: nextJob.id }
+          });
+          if (!current || current.status !== "pending") return null;
 
           return await tx.queueJob.update({
             where: { id: nextJob.id },
@@ -266,7 +567,7 @@ export function startWorker(
           });
         });
 
-        if (!job) break;
+        if (!job) continue;
 
         activeJobs++;
 
@@ -295,6 +596,7 @@ export function startWorker(
             });
           } finally {
             activeJobs--;
+            setTimeout(poll, 10);
           }
         })(job);
       }
@@ -313,9 +615,6 @@ export function startWorker(
 // -------------------------------------------------------------
 // Background Worker Processors
 // -------------------------------------------------------------
-const STATE_VALUES: Record<string, number> = {
-  queued: 0, sent: 1, delivered: 2, failed: 2, opened: 3, clicked: 4, converted: 5
-};
 
 let workersInitialized = false;
 
@@ -425,18 +724,61 @@ export function initializeQueueWorkers() {
 
     if (status === "sent" && log.status === "queued") {
       statsUpdate.sentCount = { increment: 1 };
+      await db.simulatorLog.create({
+        data: {
+          level: "info",
+          message: `Channel Service: Ingested job for ${log.recipient} via ${log.channel.toUpperCase()}`,
+          meta: JSON.stringify({ communicationId })
+        }
+      });
+      await db.simulatorLog.create({
+        data: {
+          level: "info",
+          message: `Channel Service: Dispatched/Sent message to ${log.recipient}`,
+          meta: JSON.stringify({ communicationId })
+        }
+      });
+    } else if (status === "failed") {
+      await db.simulatorLog.create({
+        data: {
+          level: "warn",
+          message: `Channel Service: Failed to deliver to ${log.recipient} (Provider rejection)`,
+          meta: JSON.stringify({ communicationId })
+        }
+      });
     } else if (status === "delivered" && currentVal < 2) {
       statsUpdate.deliveredCount = { increment: 1 };
       if (log.status === "queued") statsUpdate.sentCount = { increment: 1 };
+      await db.simulatorLog.create({
+        data: {
+          level: "info",
+          message: `Channel Service: Delivered message to ${log.recipient}`,
+          meta: JSON.stringify({ communicationId })
+        }
+      });
     } else if (status === "opened" && currentVal < 3) {
       statsUpdate.openedCount = { increment: 1 };
       if (currentVal < 2) statsUpdate.deliveredCount = { increment: 1 };
       if (log.status === "queued") statsUpdate.sentCount = { increment: 1 };
+      await db.simulatorLog.create({
+        data: {
+          level: "success",
+          message: `Channel Service: User ${log.recipient} opened/read message`,
+          meta: JSON.stringify({ communicationId })
+        }
+      });
     } else if (status === "clicked" && currentVal < 4) {
       statsUpdate.clickedCount = { increment: 1 };
       if (currentVal < 3) statsUpdate.openedCount = { increment: 1 };
       if (currentVal < 2) statsUpdate.deliveredCount = { increment: 1 };
       if (log.status === "queued") statsUpdate.sentCount = { increment: 1 };
+      await db.simulatorLog.create({
+        data: {
+          level: "success",
+          message: `Channel Service: User ${log.recipient} clicked link in message`,
+          meta: JSON.stringify({ communicationId })
+        }
+      });
     } else if (status === "converted" && currentVal < 5) {
       statsUpdate.conversionCount = { increment: 1 };
       if (currentVal < 4) statsUpdate.clickedCount = { increment: 1 };
@@ -450,9 +792,10 @@ export function initializeQueueWorkers() {
       const menu = PRODUCT_CATALOG[category] || PRODUCT_CATALOG.Coffee;
       const purchaseProduct = menu[Math.floor(Math.random() * menu.length)];
       
+      const orderId = `ORD_SIM_${Math.floor(100000 + Math.random() * 900000)}_${randomUUID().slice(0, 8)}`;
       const order = await db.order.create({
         data: {
-          orderId: `ORD_SIM_${Math.floor(100000 + Math.random() * 900000)}`,
+          orderId,
           customerId: log.customerId,
           product: purchaseProduct.name,
           category: category,
@@ -470,6 +813,14 @@ export function initializeQueueWorkers() {
           totalOrders: { increment: 1 },
           totalSpend: { increment: purchaseProduct.price },
           lastPurchaseDate: new Date()
+        }
+      });
+
+      await db.simulatorLog.create({
+        data: {
+          level: "success",
+          message: `Channel Service: Conversion! User ${log.recipient} completed a purchase after campaign message. Registered Order ${order.orderId} for ₹${purchaseProduct.price}.`,
+          meta: JSON.stringify({ communicationId })
         }
       });
 
@@ -498,6 +849,22 @@ export function initializeQueueWorkers() {
         });
       }
     });
+
+    // Automatically transition campaign to completed once all callback jobs finish
+    const remainingJobs = await db.queueJob.count({
+      where: {
+        queueName: "webhook-callbacks",
+        status: "pending",
+        payload: { contains: log.campaignId }
+      }
+    });
+
+    if (remainingJobs === 0) {
+      await db.campaign.update({
+        where: { id: log.campaignId },
+        data: { status: "completed" }
+      });
+    }
   }, 500, 10); // high concurrency (10 parallel tasks)
 
   // 3. Journey Step Worker
@@ -509,7 +876,8 @@ export function initializeQueueWorkers() {
 }
 
 // Automatically initialize workers when the module is loaded on server side
-if (typeof window === "undefined") {
+const isTestEnv = typeof process !== "undefined" && (process.env.IS_TEST === "true" || process.env.NODE_ENV === "test");
+if (typeof window === "undefined" && !isTestEnv) {
   initializeQueueWorkers();
 }
 

@@ -24,6 +24,7 @@ interface CommLog {
 
 interface Campaign {
   id: string;
+  ids?: string[];
   name: string;
   channel: string;
   messageTemplate: string;
@@ -148,6 +149,17 @@ export default function Campaigns({ campaigns, segments, onRefresh, autofillData
       setDetailedCampaign(null);
       return;
     }
+
+    // Find the campaign from local state to display metrics instantly
+    const localCamp = campaigns.find(c => c.id === selectedCampaignId || c.ids?.includes(selectedCampaignId));
+    if (localCamp) {
+      setDetailedCampaign(prev => ({
+        ...localCamp,
+        // Preserve any existing communications if we are refreshing the same campaign
+        communications: prev?.id === selectedCampaignId ? prev.communications : undefined
+      }));
+    }
+
     fetchCampaignDetails(selectedCampaignId);
 
     const interval = setInterval(() => {
@@ -156,7 +168,7 @@ export default function Campaigns({ campaigns, segments, onRefresh, autofillData
     }, 2000);
 
     return () => clearInterval(interval);
-  }, [selectedCampaignId]);
+  }, [selectedCampaignId, campaigns]);
 
   // Generate Copy with AI
   const handleAiCopywrite = async () => {
@@ -563,7 +575,11 @@ export default function Campaigns({ campaigns, segments, onRefresh, autofillData
                     Delivery Event Stream {detailedCampaign.status === "sending" && "⏳"}
                   </div>
                   <div className={styles.historyList}>
-                    {detailedCampaign.communications && detailedCampaign.communications.length > 0 ? (
+                    {detailedCampaign.communications === undefined ? (
+                      <div className="shimmer-bg" style={{ height: "64px", border: "1px solid rgba(255,255,255,0.03)", display: "flex", alignItems: "center", paddingLeft: "16px", borderRadius: "8px" }}>
+                        <span style={{ color: "var(--text-dimmed)", fontSize: "0.75rem" }}>Loading event stream...</span>
+                      </div>
+                    ) : detailedCampaign.communications && detailedCampaign.communications.length > 0 ? (
                       detailedCampaign.communications.map((comm) => (
                         <div 
                           key={comm.id} 

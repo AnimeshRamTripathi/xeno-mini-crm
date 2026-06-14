@@ -3,13 +3,10 @@ import { db } from "@/lib/db";
 
 export async function GET(request: Request) {
   try {
-    const isServerless = process.env.VERCEL === "1";
-    if (isServerless) {
-      const { processQueueJobsInline } = await import("@/lib/queue");
-      await processQueueJobsInline(30).catch((err) => {
-        console.error("Queue processing failed in stats route:", err);
-      });
-    }
+    const { processQueueJobsInline } = await import("@/lib/queue");
+    await processQueueJobsInline(1000).catch((err) => {
+      console.error("Queue processing failed in stats route:", err);
+    });
 
     const { searchParams } = new URL(request.url);
     const daysParam = searchParams.get("days");
@@ -215,7 +212,7 @@ export async function GET(request: Request) {
       }
     });
 
-    // 8. Dynamic AI insights with a 3-minute database cache
+    // 8. Dynamic AI insights with a 3-minute database cache (Stale-While-Revalidate pattern)
     let aiInsights: any[] = [];
     const threeMinutesAgo = new Date(Date.now() - 3 * 60 * 1000);
     try {
@@ -227,43 +224,58 @@ export async function GET(request: Request) {
         orderBy: { timestamp: "desc" }
       });
 
+      const statsSummary = {
+        customerCount,
+        segmentCount,
+        campaignCount,
+        totalBrandSales,
+        totalCampaignRevenue,
+        conversionRate,
+        clickThroughRate,
+        deliveryRate
+      };
+
       if (cachedLog) {
         aiInsights = JSON.parse(cachedLog.message);
       } else {
-        const { generateAiInsights } = await import("@/lib/ai");
-        const statsSummary = {
-          customerCount,
-          segmentCount,
-          campaignCount,
-          totalBrandSales,
-          totalCampaignRevenue,
-          conversionRate,
-          clickThroughRate,
-          deliveryRate
-        };
-        aiInsights = await generateAiInsights(statsSummary);
+        // 1. Immediately use fallback mock insights for instant API response
+        const { getMockInsights } = await import("@/lib/ai");
+        aiInsights = getMockInsights(statsSummary);
 
-        // Save new cache log in database
-        await db.simulatorLog.create({
-          data: {
-            level: "dashboard_insights_cache",
-            message: JSON.stringify(aiInsights)
-          }
-        });
+        // 2. Trigger asynchronous background revalidation of Gemini insights
+        (async () => {
+          try {
+            const { generateAiInsights } = await import("@/lib/ai");
+            const freshInsights = await generateAiInsights(statsSummary);
+            
+            // Save new cache log in database
+            await db.simulatorLog.create({
+              data: {
+                level: "dashboard_insights_cache",
+                message: JSON.stringify(freshInsights)
+              }
+            });
 
-        // Cleanup old cache logs
-        await db.simulatorLog.deleteMany({
-          where: {
-            level: "dashboard_insights_cache",
-            timestamp: { lt: threeMinutesAgo }
+            // Cleanup old cache logs
+            await db.simulatorLog.deleteMany({
+              where: {
+                level: "dashboard_insights_cache",
+                timestamp: { lt: threeMinutesAgo }
+              }
+            });
+            console.log("[Stats API] Successfully cached fresh Gemini AI insights in background.");
+          } catch (bgErr) {
+            console.error("[Stats API] Background AI insight revalidation failed:", bgErr);
           }
+        })().catch(err => {
+          console.error("[Stats API] Background promise error:", err);
         });
       }
     } catch (err) {
       console.error("Failed to resolve dashboard insights:", err);
       try {
-        const { generateAiInsights } = await import("@/lib/ai");
-        aiInsights = await generateAiInsights({
+        const { getMockInsights } = await import("@/lib/ai");
+        aiInsights = getMockInsights({
           customerCount,
           segmentCount,
           campaignCount,

@@ -42,19 +42,19 @@ export async function POST(request: Request) {
     const protocol = request.headers.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");
     const hostUrl = `${protocol}://${host}`;
 
-    // 4. Enqueue campaign send job
-    await addJob("campaign-send", { campaignId, hostUrl }, 0, false);
+    // 4. Enqueue and process campaign send job inline
+    await addJob("campaign-send", { campaignId, hostUrl }, 0, true);
 
     await db.simulatorLog.create({
       data: {
         level: "info",
-        message: `CRM API: Enqueued send job for campaign "${campaign.name}" to background queue worker.`
+        message: `CRM API: Successfully processed and dispatched campaign "${campaign.name}".`
       }
     });
 
     return NextResponse.json({
       success: true,
-      message: `Campaign send task successfully enqueued.`
+      message: `Campaign sent successfully.`
     });
   } catch (error: any) {
     console.error("Campaign Send API Route Error:", error);

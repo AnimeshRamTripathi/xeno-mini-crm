@@ -53,6 +53,7 @@ export default function Shoppers({ shoppers }: ShoppersProps) {
   const [category, setCategory] = useState("");
   const [selectedShopper, setSelectedShopper] = useState<Customer | null>(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
+  const [shopperCache, setShopperCache] = useState<Record<string, Customer>>({});
 
   // Format currency
   const formatCurrency = (val: number) => {
@@ -100,6 +101,15 @@ export default function Shoppers({ shoppers }: ShoppersProps) {
     }
   };
 
+  // Dynamically extract unique categories from shoppers list
+  const uniqueCategories = Array.from(
+    new Set(
+      shoppers
+        .map((s) => s.preferredCategory)
+        .filter((cat): cat is string => !!cat && cat.toLowerCase() !== "none" && cat.toLowerCase() !== "any")
+    )
+  ).sort();
+
   // Filter local shoppers list based on search and category
   const filtered = shoppers.filter((s) => {
     const matchesSearch = 
@@ -143,18 +153,27 @@ export default function Shoppers({ shoppers }: ShoppersProps) {
 
   // On-demand customer details loader to prevent P2029 limits error
   const handleSelectShopper = async (shopper: Customer) => {
-    // Open drawer immediately with basic customer table details for responsive UX
-    setSelectedShopper({
-      ...shopper,
-      orders: [],
-      communications: []
-    });
-    setLoadingDetails(true);
+    const cached = shopperCache[shopper.id];
+    if (cached) {
+      setSelectedShopper(cached);
+      setLoadingDetails(false);
+    } else {
+      setSelectedShopper({
+        ...shopper,
+        orders: [],
+        communications: []
+      });
+      setLoadingDetails(true);
+    }
 
     try {
       const response = await fetch(`/api/shoppers?id=${shopper.id}`);
       const data = await response.json();
       if (data.success && data.customer) {
+        setShopperCache(prev => ({
+          ...prev,
+          [shopper.id]: data.customer
+        }));
         setSelectedShopper(data.customer);
       }
     } catch (err) {
@@ -212,8 +231,16 @@ export default function Shoppers({ shoppers }: ShoppersProps) {
 
   // Category Badge UI helper
   const getCategoryBadge = (cat: string) => {
-    let bg = "rgba(255, 255, 255, 0.03)";
-    let color = "#9ca3af";
+    if (!cat || cat.toLowerCase() === "none") {
+      return (
+        <span className={styles.badge} style={{ background: "rgba(255,255,255,0.02)", color: "#6b7280", border: "1px solid rgba(255,255,255,0.03)" }}>
+          None
+        </span>
+      );
+    }
+
+    let bg = "";
+    let color = "";
     
     switch (cat.toLowerCase()) {
       case "coffee":
@@ -232,6 +259,39 @@ export default function Shoppers({ shoppers }: ShoppersProps) {
         bg = "rgba(6, 182, 212, 0.06)";
         color = "#22d3ee";
         break;
+      case "snacks":
+        bg = "rgba(239, 68, 68, 0.06)";
+        color = "#f87171";
+        break;
+      case "fast food":
+        bg = "rgba(249, 115, 22, 0.06)";
+        color = "#fb923c";
+        break;
+      case "beverages":
+        bg = "rgba(59, 130, 246, 0.06)";
+        color = "#60a5fa";
+        break;
+      case "dairy":
+        bg = "rgba(16, 185, 129, 0.06)";
+        color = "#34d399";
+        break;
+      case "travel":
+        bg = "rgba(14, 165, 233, 0.06)";
+        color = "#38bdf8";
+        break;
+      case "accessories":
+        bg = "rgba(168, 85, 247, 0.06)";
+        color = "#c084fc";
+        break;
+      default:
+        // Hash code to deterministic curated HSL color
+        let hash = 0;
+        for (let i = 0; i < cat.length; i++) {
+          hash = cat.charCodeAt(i) + ((hash << 5) - hash);
+        }
+        const hue = Math.abs(hash % 360);
+        bg = `hsla(${hue}, 70%, 50%, 0.06)`;
+        color = `hsl(${hue}, 80%, 70%)`;
     }
     
     return (
@@ -678,10 +738,9 @@ export default function Shoppers({ shoppers }: ShoppersProps) {
             onChange={(e) => setCategory(e.target.value)}
           >
             <option value="">All Categories</option>
-            <option value="coffee">Coffee</option>
-            <option value="apparel">Apparel</option>
-            <option value="beauty">Beauty</option>
-            <option value="activewear">Activewear</option>
+            {uniqueCategories.map(cat => (
+              <option key={cat} value={cat.toLowerCase()}>{cat}</option>
+            ))}
           </select>
         </div>
       </div>

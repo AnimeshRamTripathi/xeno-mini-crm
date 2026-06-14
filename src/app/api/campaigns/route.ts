@@ -3,6 +3,11 @@ import { db } from "@/lib/db";
 
 export async function GET() {
   try {
+    const { processQueueJobsInline } = await import("@/lib/queue");
+    await processQueueJobsInline(1000).catch((err) => {
+      console.error("Queue processing failed in campaigns GET route:", err);
+    });
+
     const campaigns = await db.campaign.findMany({
       include: {
         segment: true

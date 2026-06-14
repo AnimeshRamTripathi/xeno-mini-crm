@@ -1,3 +1,4 @@
+process.env.IS_TEST = "true";
 import { db as prisma } from "../lib/db";
 
 async function runTests() {
@@ -8,6 +9,7 @@ async function runTests() {
   try {
     // 1. Create a dummy test customer
     console.log("1. Creating test customer...");
+    await prisma.customer.deleteMany({ where: { customerId: "CUST_TEST_CALLBACK" } });
     const customer = await prisma.customer.create({
       data: {
         customerId: "CUST_TEST_CALLBACK",

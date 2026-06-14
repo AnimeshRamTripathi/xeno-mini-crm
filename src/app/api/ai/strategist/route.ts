@@ -132,7 +132,7 @@ export async function POST(request: Request) {
     let totalClicked = 0;
     let totalConversions = 0;
 
-    historicalCampaigns.forEach(c => {
+    historicalCampaigns.forEach((c: any) => {
       totalSent += c.sentCount;
       totalOpened += c.openedCount;
       totalClicked += c.clickedCount;

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import styles from "../app/page.module.css";
 import { Mail, Phone, MapPin, ShoppingBag, Sparkles, Plus, AlertCircle, Edit, Wand2 } from "lucide-react";
@@ -27,6 +27,22 @@ export default function Segments({ segments, onRefresh }: SegmentsProps) {
     mongoPipeline?: string;
   } | null>(null);
   const [activePreviewTab, setActivePreviewTab] = useState<"sqlite" | "mongodb">("sqlite");
+
+  // Dynamic lists from DB
+  const [categories, setCategories] = useState<string[]>([]);
+  const [cities, setCities] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetch("/api/crm/filters")
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          setCategories(data.categories || []);
+          setCities(data.cities || []);
+        }
+      })
+      .catch(err => console.error("Failed to load crm filters", err));
+  }, []);
 
   // Manual Segment Form State
   const [showManualModal, setShowManualModal] = useState(false);
@@ -146,11 +162,15 @@ export default function Segments({ segments, onRefresh }: SegmentsProps) {
   };
 
   // Suggested Prompt Templates
+  const cat1 = categories.length > 0 ? categories[0] : "Snacks";
+  const cat2 = categories.length > 1 ? categories[1] : "Beverages";
+  const city1 = cities.length > 0 ? cities[0] : "Nagpur";
+
   const suggestedPrompts = [
     "Find high-value customers who haven't purchased in 90 days",
-    "Active Coffee lovers from Delhi with total spending over ₹3,000",
-    "Apparel buyers from Bangalore who placed more than 2 orders",
-    "Dormant female customers from Mumbai"
+    `Active ${cat1} lovers from ${cities.includes("Delhi") ? "Delhi" : (cities[2] || "Delhi")} with total spending over ₹3,000`,
+    `${cat2} buyers from ${cities.includes("Bangalore") ? "Bangalore" : (cities[5] || "Bangalore")} who placed more than 2 orders`,
+    `Dormant female customers from ${city1}`
   ];
 
   const formatDate = (dateStr: string) => {
@@ -712,9 +732,9 @@ export default function Segments({ segments, onRefresh }: SegmentsProps) {
                     <label className={styles.formLabel}>Preferred Category</label>
                     <select className={styles.formSelect} value={prefCategory} onChange={(e) => setPrefCategory(e.target.value)}>
                       <option value="">Any</option>
-                      <option value="Coffee">Coffee</option>
-                      <option value="Accessories">Accessories</option>
-                      <option value="Subscription">Subscription</option>
+                      {categories.map(cat => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
                     </select>
                   </div>
 
@@ -722,11 +742,9 @@ export default function Segments({ segments, onRefresh }: SegmentsProps) {
                     <label className={styles.formLabel}>Location (City)</label>
                     <select className={styles.formSelect} value={location} onChange={(e) => setLocation(e.target.value)}>
                       <option value="">Any</option>
-                      <option value="Mumbai">Mumbai</option>
-                      <option value="Delhi">Delhi</option>
-                      <option value="Bangalore">Bangalore</option>
-                      <option value="Hyderabad">Hyderabad</option>
-                      <option value="Pune">Pune</option>
+                      {cities.map(city => (
+                        <option key={city} value={city}>{city}</option>
+                      ))}
                     </select>
                   </div>
                 </div>

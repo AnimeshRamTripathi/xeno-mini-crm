@@ -7,6 +7,11 @@ interface RouteParams {
 
 export async function GET(request: Request, { params }: RouteParams) {
   try {
+    const { processQueueJobsInline } = await import("@/lib/queue");
+    await processQueueJobsInline(1000).catch((err) => {
+      console.error("Queue processing failed in campaign detail GET route:", err);
+    });
+
     const { id } = await params;
 
     const targetCampaign = await db.campaign.findUnique({
@@ -78,7 +83,7 @@ export async function GET(request: Request, { params }: RouteParams) {
 
     // Sort combined communications by updatedAt desc
     consolidatedCampaign.communications.sort(
-      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+      (a: any, b: any) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
     );
 
     return NextResponse.json({

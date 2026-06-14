@@ -3,15 +3,15 @@ import { db } from "@/lib/db";
 
 export async function GET() {
   try {
-    const isServerless = process.env.VERCEL === "1";
-    if (isServerless) {
-      const { processQueueJobsInline } = await import("@/lib/queue");
-      await processQueueJobsInline(30).catch((err) => {
-        console.error("Queue processing failed in simulator logs route:", err);
-      });
-    }
+    const { processQueueJobsInline } = await import("@/lib/queue");
+    await processQueueJobsInline(1000).catch((err) => {
+      console.error("Queue processing failed in simulator logs route:", err);
+    });
 
     const logs = await db.simulatorLog.findMany({
+      where: {
+        level: { not: "dashboard_insights_cache" }
+      },
       orderBy: { timestamp: "desc" },
       take: 60
     });

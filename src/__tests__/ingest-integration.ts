@@ -1,3 +1,4 @@
+process.env.IS_TEST = "true";
 import { db } from "../lib/db";
 import { ingestCSVData, parseCSV } from "../lib/csvIngest";
 import { generateDemoDatasets } from "../lib/demoData";
@@ -47,6 +48,54 @@ C_002,"Priya Sen",priya@xeno.co`;
     console.log(`   Customers Imported: ${result.customersImported} (Expected: 1000)`);
     console.log(`   Orders Imported: ${result.ordersImported} (Expected: 5000)`);
     console.log(`   Failed records: ${result.failedRecords} (Expected: 0)`);
+
+    // Recreate default segments
+    console.log("   Recreating default segments...");
+    const segment1 = await db.segment.create({
+      data: {
+        name: "VIP Coffee Drinkers",
+        description: "Coffee category lovers who have placed 3 or more orders.",
+        query: JSON.stringify({
+          preferredCategory: "Coffee",
+          minOrders: 3
+        })
+      }
+    });
+
+    const segment2 = await db.segment.create({
+      data: {
+        name: "High Value Fashion Shoppers",
+        description: "Apparel shoppers who have spent a total of ₹5,000 or more.",
+        query: JSON.stringify({
+          preferredCategory: "Apparel",
+          minTotalSpend: 5000
+        })
+      }
+    });
+
+    // Recreate default campaigns
+    console.log("   Recreating default campaigns...");
+    await db.campaign.create({
+      data: {
+        id: "campaign-seed-coffee-vip",
+        name: "AI Campaign: 60% voucher (14 Jun)",
+        segmentId: segment1.id,
+        channel: "whatsapp",
+        messageTemplate: "[VIP Exclusive] Dear {{name}}, as a valued VIP customer, you get early access to our new {{last_item}} drop. Visit us in {{location}} today!",
+        status: "draft"
+      }
+    });
+
+    await db.campaign.create({
+      data: {
+        id: "campaign-seed-fashion-high",
+        name: "AI Campaign: 20% discount (14 Jun)",
+        segmentId: segment2.id,
+        channel: "whatsapp",
+        messageTemplate: "Hi {{name}}, get 20% off our new Apparel collection! Only at {{location}}!",
+        status: "draft"
+      }
+    });
 
     // 5. Verify database counts
     const dbCustomerCount = await db.customer.count();

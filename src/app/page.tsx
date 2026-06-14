@@ -129,24 +129,37 @@ export default function Home() {
     setCopilotOpen(false);
   };
 
+  // Lightweight polling helper for real-time progress updates
+  const pollActiveData = async () => {
+    try {
+      const [statsRes, campaignsRes, journeysRes] = await Promise.all([
+        fetch("/api/dashboard/stats").then(res => res.json()),
+        fetch("/api/campaigns").then(res => res.json()),
+        fetch("/api/journeys").then(res => res.json())
+      ]);
+
+      if (statsRes.success) setStats(statsRes.stats);
+      if (campaignsRes.success) setCampaigns(campaignsRes.campaigns);
+      if (journeysRes.success) setJourneys(journeysRes.journeys);
+    } catch (err) {
+      console.error("Failed to poll active CRM data:", err);
+    }
+  };
+
   // Run initial load on mount
   useEffect(() => {
     loadAllData();
   }, []);
 
-  // Polling logic: if any campaign is in the 'sending' state, or any journey is active, poll every 2 seconds
-  // to show real-time progress on deliverability metrics and conversions.
+  // Poll active data (stats, campaigns, journeys) every 3 seconds unconditionally
+  // to drive the simulator background queue and update dashboard metrics in real-time.
   useEffect(() => {
-    const hasSendingCampaign = campaigns.some(c => c.status === "sending");
-    const hasActiveJourney = journeys.some(j => j.status === "active");
-    if (!hasSendingCampaign && !hasActiveJourney) return;
-
     const interval = setInterval(() => {
-      loadAllData();
-    }, 2000);
+      pollActiveData();
+    }, 3000);
 
     return () => clearInterval(interval);
-  }, [campaigns, journeys]);
+  }, []);
 
   // Tab labels and icons mapping
   const tabs = [
